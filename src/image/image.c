@@ -62,3 +62,34 @@ void image_free(GrayImage *img)
     img->width  = 0;
     img->height = 0;
 }
+
+FloatImage image_to_float(const GrayImage *src)
+{
+    FloatImage dst = { NULL, src->width, src->height };
+    dst.data = malloc(src->width * src->height * sizeof(float));
+    if (dst.data == NULL) return dst;
+    for (int i = 0; i < src->width * src->height; i++)
+        dst.data[i] = (float)src->data[i];
+    return dst;
+}
+
+GrayImage image_to_gray(const FloatImage *src)
+{
+    GrayImage dst = { NULL, src->width, src->height };
+    dst.data = malloc(src->width * src->height * sizeof(unsigned char));
+    if (dst.data == NULL) return dst;
+    for (int i = 0; i < src->width * src->height; i++) {
+        float v = src->data[i];
+        if (v < 0.0f)   v = 0.0f;
+        if (v > 255.0f) v = 255.0f;
+        dst.data[i] = (unsigned char)v;
+    }
+    return dst;
+}
+
+void image_float_free(FloatImage *img)
+{
+    free(img->data);
+    img->data = NULL;
+    img->width = img->height = 0;
+}
