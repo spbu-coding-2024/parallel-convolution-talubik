@@ -217,6 +217,73 @@ static void test_compositionality(void)
     image_float_free(&one_step);
 }
 
+/* parallel == sequential (побитово) */
+static void test_par_equals_seq(void)
+{
+    float sharpen_data[] = { 0,-1,0, -1,5,-1, 0,-1,0 };
+    Kernel sharpen = { sharpen_data, 3 };
+
+    int thread_counts[] = { 1, 2, 4, 8 };
+    int ok = 1;
+
+    for (int t = 0; t < 4 && ok; t++) {
+        int nt = thread_counts[t];
+
+        GrayImage  base    = make_random_image(128, 128);
+        FloatImage src_flt = image_to_float(&base);
+        FloatImage seq_flt = convolve_float(&src_flt, &sharpen, PAD_ZERO);
+        FloatImage par_flt = convolve_float_par(&src_flt, &sharpen, PAD_ZERO, nt, PAR_ROW, 0, 0);
+
+        for (int i = 0; i < seq_flt.width * seq_flt.height && ok; i++)
+            if (seq_flt.data[i] != par_flt.data[i]) ok = 0;
+
+        free_img(&base);
+        image_float_free(&src_flt);
+        image_float_free(&seq_flt);
+        image_float_free(&par_flt);
+    }
+
+    ASSERT(ok, "parallel == sequential (1,2,4,8 threads)");
+}
+
+static void test_par_modes(void)
+{
+    float blur_data[] = {
+        1/9.0f,1/9.0f,1/9.0f,
+        1/9.0f,1/9.0f,1/9.0f,
+        1/9.0f,1/9.0f,1/9.0f
+    };
+    Kernel blur = { blur_data, 3 };
+    int ok = 1;
+
+    GrayImage  base = make_random_image(128, 128);
+    FloatImage src  = image_to_float(&base);
+    FloatImage ref  = convolve_float(&src, &blur, PAD_REPLICATE);
+
+    FloatImage par_row   = convolve_float_par(&src, &blur, PAD_REPLICATE, 4, PAR_ROW,   0,  0);
+    FloatImage par_col   = convolve_float_par(&src, &blur, PAD_REPLICATE, 4, PAR_COL,   0,  0);
+    FloatImage par_pixel = convolve_float_par(&src, &blur, PAD_REPLICATE, 4, PAR_PIXEL, 0,  0);
+    FloatImage par_tile  = convolve_float_par(&src, &blur, PAD_REPLICATE, 4, PAR_TILE, 32, 32);
+
+    int n = src.width * src.height;
+    for (int i = 0; i < n && ok; i++) {
+        if (ref.data[i] != par_row.data[i])   ok = 0;
+        if (ref.data[i] != par_col.data[i])   ok = 0;
+        if (ref.data[i] != par_pixel.data[i]) ok = 0;
+        if (ref.data[i] != par_tile.data[i])  ok = 0;
+    }
+
+    ASSERT(ok, "PAR_ROW / PAR_COL / PAR_PIXEL / PAR_TILE == sequential");
+
+    free_img(&base);
+    image_float_free(&src);
+    image_float_free(&ref);
+    image_float_free(&par_row);
+    image_float_free(&par_col);
+    image_float_free(&par_pixel);
+    image_float_free(&par_tile);
+}
+
 /* --- main --- */
 
 int main(void)
@@ -231,6 +298,8 @@ int main(void)
         test_shift_composition();
         test_output_size();
         test_compositionality();
+        test_par_equals_seq();
+        test_par_modes();
     }
 
     printf("\n%d passed, %d failed\n", passed, failed);
