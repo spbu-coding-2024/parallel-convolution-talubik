@@ -41,7 +41,24 @@ $(TEST_OBJ): test/test_convolution.c
 test: $(OBJDIR) $(TEST_BIN)
 	./$(TEST_BIN)
 
+BENCH_BIN = $(OBJDIR)/bench
+BENCH_OBJ = $(OBJDIR)/bench.o
+
+$(BENCH_BIN): $(BENCH_OBJ) $(OBJDIR)/image.o $(OBJDIR)/convolution.o $(OBJDIR)/convolution_par.o
+	$(CC) -o $@ $^ -lm -fopenmp
+
+$(BENCH_OBJ): bench/bench.c
+	$(CC) $(CFLAGS) -c $< -o $@
+
+bench: $(OBJDIR) $(BENCH_BIN)
+
+fmt:
+	find src test -name "*.c" -o -name "*.h" | xargs clang-format -i
+
+fmt-check:
+	find src test -name "*.c" -o -name "*.h" | xargs clang-format --dry-run --Werror
+
 clean:
 	rm -rf $(OBJDIR)
 
-.PHONY: all clean test
+.PHONY: all clean test bench fmt fmt-check

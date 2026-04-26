@@ -8,24 +8,29 @@
 static int passed = 0;
 static int failed = 0;
 
-#define ASSERT(cond, msg) \
-    do { \
-        if (cond) { printf("[PASS] %s\n", msg); passed++; } \
-        else      { printf("[FAIL] %s\n", msg); failed++; } \
+#define ASSERT(cond, msg)                                                                          \
+    do {                                                                                           \
+        if (cond) {                                                                                \
+            printf("[PASS] %s\n", msg);                                                            \
+            passed++;                                                                              \
+        } else {                                                                                   \
+            printf("[FAIL] %s\n", msg);                                                            \
+            failed++;                                                                              \
+        }                                                                                          \
     } while (0)
 
 #define NUM_TESTS 100
 
 static GrayImage make_image(int w, int h, unsigned char fill)
 {
-    GrayImage img = { malloc(w * h), w, h };
+    GrayImage img = {malloc(w * h), w, h};
     memset(img.data, fill, w * h);
     return img;
 }
 
 static GrayImage make_random_image(int w, int h)
 {
-    GrayImage img = { malloc(w * h), w, h };
+    GrayImage img = {malloc(w * h), w, h};
     for (int i = 0; i < w * h; i++)
         img.data[i] = rand() % 256;
     return img;
@@ -43,18 +48,17 @@ static int images_equal(const GrayImage *a, const GrayImage *b)
     return memcmp(a->data, b->data, a->width * a->height) == 0;
 }
 
-
 static Kernel kernel_compose(const Kernel *a, const Kernel *b)
 {
-    int size = a->size + b->size - 1;
+    int    size = a->size + b->size - 1;
     float *data = calloc(size * size, sizeof(float));
     for (int ay = 0; ay < a->size; ay++)
         for (int ax = 0; ax < a->size; ax++)
             for (int by = 0; by < b->size; by++)
                 for (int bx = 0; bx < b->size; bx++)
-                    data[(ay+by) * size + (ax+bx)] +=
+                    data[(ay + by) * size + (ax + bx)] +=
                         a->data[ay * a->size + ax] * b->data[by * b->size + bx];
-    Kernel c = { data, size };
+    Kernel c = {data, size};
     return c;
 }
 
@@ -62,11 +66,11 @@ static Kernel kernel_compose(const Kernel *a, const Kernel *b)
 
 static void test_identity_kernel(void)
 {
-    float data[] = { 0,0,0, 0,1,0, 0,0,0 };
-    Kernel k = { data, 3 };
+    float  data[] = {0, 0, 0, 0, 1, 0, 0, 0, 0};
+    Kernel k      = {data, 3};
 
-    int sizes[] = { 4, 16, 64, 100 };
-    int ok = 1;
+    int sizes[] = {4, 16, 64, 100};
+    int ok      = 1;
     for (int s = 0; s < 4; s++) {
         GrayImage src = make_random_image(sizes[s], sizes[s]);
         GrayImage dst = convolve_gray(&src, &k, PAD_REPLICATE);
@@ -79,15 +83,18 @@ static void test_identity_kernel(void)
 
 static void test_zero_kernel(void)
 {
-    float data[] = { 0,0,0, 0,0,0, 0,0,0 };
-    Kernel k = { data, 3 };
+    float  data[] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
+    Kernel k      = {data, 3};
 
     GrayImage src = make_random_image(64, 64);
     GrayImage dst = convolve_gray(&src, &k, PAD_REPLICATE);
 
     int ok = 1;
     for (int i = 0; i < dst.width * dst.height; i++)
-        if (dst.data[i] != 0) { ok = 0; break; }
+        if (dst.data[i] != 0) {
+            ok = 0;
+            break;
+        }
 
     ASSERT(ok, "zero kernel: all pixels == 0");
     free_img(&src);
@@ -96,17 +103,21 @@ static void test_zero_kernel(void)
 
 static void test_constant_image(void)
 {
-    float data[] = { 1/9.0f,1/9.0f,1/9.0f, 1/9.0f,1/9.0f,1/9.0f, 1/9.0f,1/9.0f,1/9.0f };
-    Kernel k = { data, 3 };
+    float  data[] = {1 / 9.0f, 1 / 9.0f, 1 / 9.0f, 1 / 9.0f, 1 / 9.0f,
+                     1 / 9.0f, 1 / 9.0f, 1 / 9.0f, 1 / 9.0f};
+    Kernel k      = {data, 3};
 
-    unsigned char fills[] = { 0, 1, 128, 200, 255 };
-    int ok = 1;
+    unsigned char fills[] = {0, 1, 128, 200, 255};
+    int           ok      = 1;
     for (int f = 0; f < 5; f++) {
         GrayImage src = make_image(64, 64, fills[f]);
         GrayImage dst = convolve_gray(&src, &k, PAD_REPLICATE);
         for (int i = 0; i < src.width * src.height; i++) {
             int diff = (int)src.data[i] - (int)dst.data[i];
-            if (diff < -1 || diff > 1) { ok = 0; break; }
+            if (diff < -1 || diff > 1) {
+                ok = 0;
+                break;
+            }
         }
         free_img(&src);
         free_img(&dst);
@@ -116,16 +127,10 @@ static void test_constant_image(void)
 
 static void test_kernel_zero_padding(void)
 {
-    float data3[] = { 0,0,0, 0,1,0, 0,0,0 };
-    float data5[] = {
-        0,0,0,0,0,
-        0,0,0,0,0,
-        0,0,1,0,0,
-        0,0,0,0,0,
-        0,0,0,0,0
-    };
-    Kernel k3 = { data3, 3 };
-    Kernel k5 = { data5, 5 };
+    float  data3[] = {0, 0, 0, 0, 1, 0, 0, 0, 0};
+    float  data5[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    Kernel k3      = {data3, 3};
+    Kernel k5      = {data5, 5};
 
     GrayImage src  = make_random_image(64, 64);
     GrayImage dst3 = convolve_gray(&src, &k3, PAD_REPLICATE);
@@ -140,20 +145,22 @@ static void test_kernel_zero_padding(void)
 
 static void test_shift_composition(void)
 {
-    float shift_r[] = { 0,0,0, 0,0,1, 0,0,0 };
-    float shift_l[] = { 0,0,0, 1,0,0, 0,0,0 };
-    Kernel kr = { shift_r, 3 };
-    Kernel kl = { shift_l, 3 };
+    float  shift_r[] = {0, 0, 0, 0, 0, 1, 0, 0, 0};
+    float  shift_l[] = {0, 0, 0, 1, 0, 0, 0, 0, 0};
+    Kernel kr        = {shift_r, 3};
+    Kernel kl        = {shift_l, 3};
 
-    GrayImage src  = make_random_image(64, 64);
-    GrayImage tmp  = convolve_gray(&src, &kr, PAD_ZERO);
-    GrayImage dst  = convolve_gray(&tmp, &kl, PAD_ZERO);
+    GrayImage src = make_random_image(64, 64);
+    GrayImage tmp = convolve_gray(&src, &kr, PAD_ZERO);
+    GrayImage dst = convolve_gray(&tmp, &kl, PAD_ZERO);
 
     int ok = 1;
     for (int y = 2; y < src.height - 2; y++)
         for (int x = 2; x < src.width - 2; x++)
-            if (src.data[y * src.width + x] != dst.data[y * dst.width + x])
-                { ok = 0; break; }
+            if (src.data[y * src.width + x] != dst.data[y * dst.width + x]) {
+                ok = 0;
+                break;
+            }
 
     ASSERT(ok, "shift right + shift left = identity (without zero padding)");
 
@@ -164,11 +171,11 @@ static void test_shift_composition(void)
 
 static void test_output_size(void)
 {
-    float data[] = { 0,0,0, 0,1,0, 0,0,0 };
-    Kernel k = { data, 3 };
+    float  data[] = {0, 0, 0, 0, 1, 0, 0, 0, 0};
+    Kernel k      = {data, 3};
 
-    int sizes[] = { 1, 3, 7, 16, 64, 100, 255 };
-    int ok = 1;
+    int sizes[] = {1, 3, 7, 16, 64, 100, 255};
+    int ok      = 1;
     for (int i = 0; i < 7; i++) {
         GrayImage src = make_image(sizes[i], sizes[i], 128);
         GrayImage dst = convolve_gray(&src, &k, PAD_REPLICATE);
@@ -179,31 +186,26 @@ static void test_output_size(void)
     ASSERT(ok, "output size: equals input size");
 }
 
-
 static void test_compositionality(void)
 {
-    float blur_data[] = {
-        1/9.0f,1/9.0f,1/9.0f,
-        1/9.0f,1/9.0f,1/9.0f,
-        1/9.0f,1/9.0f,1/9.0f
-    };
-    float sharpen_data[] = { 0,-1,0, -1,5,-1, 0,-1,0 };
-    Kernel a = { blur_data,    3 };
-    Kernel b = { sharpen_data, 3 };
-    Kernel c = kernel_compose(&a, &b);  /* 5x5 */
+    float  blur_data[]    = {1 / 9.0f, 1 / 9.0f, 1 / 9.0f, 1 / 9.0f, 1 / 9.0f,
+                             1 / 9.0f, 1 / 9.0f, 1 / 9.0f, 1 / 9.0f};
+    float  sharpen_data[] = {0, -1, 0, -1, 5, -1, 0, -1, 0};
+    Kernel a              = {blur_data, 3};
+    Kernel b              = {sharpen_data, 3};
+    Kernel c              = kernel_compose(&a, &b); /* 5x5 */
 
-    GrayImage  src_gray  = make_random_image(64, 64);
-    FloatImage src       = image_to_float(&src_gray);
-    FloatImage tmp       = convolve_float(&src, &a, PAD_ZERO);
-    FloatImage two_step  = convolve_float(&tmp, &b, PAD_ZERO);
-    FloatImage one_step  = convolve_float(&src, &c, PAD_ZERO);
+    GrayImage  src_gray = make_random_image(64, 64);
+    FloatImage src      = image_to_float(&src_gray);
+    FloatImage tmp      = convolve_float(&src, &a, PAD_ZERO);
+    FloatImage two_step = convolve_float(&tmp, &b, PAD_ZERO);
+    FloatImage one_step = convolve_float(&src, &c, PAD_ZERO);
 
     int margin = 3;
-    int ok = 1;
+    int ok     = 1;
     for (int y = margin; y < src.height - margin && ok; y++)
         for (int x = margin; x < src.width - margin && ok; x++) {
-            float diff = two_step.data[y * src.width + x]
-                       - one_step.data[y * src.width + x];
+            float diff = two_step.data[y * src.width + x] - one_step.data[y * src.width + x];
             if (diff < -0.01f || diff > 0.01f) ok = 0;
         }
 
@@ -217,14 +219,14 @@ static void test_compositionality(void)
     image_float_free(&one_step);
 }
 
-/* parallel == sequential (побитово) */
+/* parallel == sequential*/
 static void test_par_equals_seq(void)
 {
-    float sharpen_data[] = { 0,-1,0, -1,5,-1, 0,-1,0 };
-    Kernel sharpen = { sharpen_data, 3 };
+    float  sharpen_data[] = {0, -1, 0, -1, 5, -1, 0, -1, 0};
+    Kernel sharpen        = {sharpen_data, 3};
 
-    int thread_counts[] = { 1, 2, 4, 8 };
-    int ok = 1;
+    int thread_counts[] = {1, 2, 4, 8};
+    int ok              = 1;
 
     for (int t = 0; t < 4 && ok; t++) {
         int nt = thread_counts[t];
@@ -248,29 +250,26 @@ static void test_par_equals_seq(void)
 
 static void test_par_modes(void)
 {
-    float blur_data[] = {
-        1/9.0f,1/9.0f,1/9.0f,
-        1/9.0f,1/9.0f,1/9.0f,
-        1/9.0f,1/9.0f,1/9.0f
-    };
-    Kernel blur = { blur_data, 3 };
-    int ok = 1;
+    float  blur_data[] = {1 / 9.0f, 1 / 9.0f, 1 / 9.0f, 1 / 9.0f, 1 / 9.0f,
+                          1 / 9.0f, 1 / 9.0f, 1 / 9.0f, 1 / 9.0f};
+    Kernel blur        = {blur_data, 3};
+    int    ok          = 1;
 
     GrayImage  base = make_random_image(128, 128);
     FloatImage src  = image_to_float(&base);
     FloatImage ref  = convolve_float(&src, &blur, PAD_REPLICATE);
 
-    FloatImage par_row   = convolve_float_par(&src, &blur, PAD_REPLICATE, 4, PAR_ROW,   0,  0);
-    FloatImage par_col   = convolve_float_par(&src, &blur, PAD_REPLICATE, 4, PAR_COL,   0,  0);
-    FloatImage par_pixel = convolve_float_par(&src, &blur, PAD_REPLICATE, 4, PAR_PIXEL, 0,  0);
+    FloatImage par_row   = convolve_float_par(&src, &blur, PAD_REPLICATE, 4, PAR_ROW, 0, 0);
+    FloatImage par_col   = convolve_float_par(&src, &blur, PAD_REPLICATE, 4, PAR_COL, 0, 0);
+    FloatImage par_pixel = convolve_float_par(&src, &blur, PAD_REPLICATE, 4, PAR_PIXEL, 0, 0);
     FloatImage par_tile  = convolve_float_par(&src, &blur, PAD_REPLICATE, 4, PAR_TILE, 32, 32);
 
     int n = src.width * src.height;
     for (int i = 0; i < n && ok; i++) {
-        if (ref.data[i] != par_row.data[i])   ok = 0;
-        if (ref.data[i] != par_col.data[i])   ok = 0;
+        if (ref.data[i] != par_row.data[i]) ok = 0;
+        if (ref.data[i] != par_col.data[i]) ok = 0;
         if (ref.data[i] != par_pixel.data[i]) ok = 0;
-        if (ref.data[i] != par_tile.data[i])  ok = 0;
+        if (ref.data[i] != par_tile.data[i]) ok = 0;
     }
 
     ASSERT(ok, "PAR_ROW / PAR_COL / PAR_PIXEL / PAR_TILE == sequential");
@@ -289,7 +288,7 @@ static void test_par_modes(void)
 int main(void)
 {
     printf("=== convolution tests ===\n\n");
-    
+
     for (int i = 0; i < NUM_TESTS; i++) {
         test_identity_kernel();
         test_zero_kernel();

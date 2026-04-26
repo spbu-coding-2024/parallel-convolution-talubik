@@ -8,29 +8,20 @@ typedef struct {
     int    size;
 } Kernel;
 
-typedef enum {
-    PAD_ZERO,
-    PAD_REPLICATE,
-    PAD_REFLECT
-} PadMode;
+typedef enum { PAD_ZERO, PAD_REPLICATE, PAD_REFLECT } PadMode;
 
-typedef enum {
-    PAR_ROW,    /* одна строка на поток (row-major, cache-friendly) */
-    PAR_COL,    /* один столбец на поток                           */
-    PAR_PIXEL,  /* один пиксель на поток, collapse(2)              */
-    PAR_TILE    /* прямоугольная решётка тайлов                    */
-} ParMode;
+typedef enum { PAR_ROW, PAR_COL, PAR_PIXEL, PAR_TILE } ParMode;
 
 /* последовательные */
 GrayImage  convolve_gray(const GrayImage *src, const Kernel *kernel, PadMode pad);
 FloatImage convolve_float(const FloatImage *src, const Kernel *kernel, PadMode pad);
+ColorImage convolve_color(const ColorImage *src, const Kernel *kernel, PadMode pad);
 
-/* параллельные.
-   PAR_TILE: tile_h и tile_w задают размер тайла (> 0).
-   Остальные режимы: tile_h, tile_w игнорируются (передавайте 0). */
 GrayImage  convolve_gray_par(const GrayImage *src, const Kernel *kernel, PadMode pad,
-                              int num_threads, ParMode par, int tile_h, int tile_w);
+                             int num_threads, ParMode par, int tile_h, int tile_w);
 FloatImage convolve_float_par(const FloatImage *src, const Kernel *kernel, PadMode pad,
-                               int num_threads, ParMode par, int tile_h, int tile_w);
+                              int num_threads, ParMode par, int tile_h, int tile_w);
+ColorImage convolve_color_par(const ColorImage *src, const Kernel *kernel, PadMode pad,
+                              int num_threads, ParMode par, int tile_h, int tile_w);
 
 #endif
