@@ -1,4 +1,4 @@
-# Image Convolution
+# Kalmash
 
 2D image convolution in C with sequential and OpenMP parallel implementations.
 
