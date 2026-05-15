@@ -7,17 +7,21 @@
 #include "convolution/convolution.h"
 #include "filters/kernels.h"
 #include "pipeline/pipeline.h"
+#ifdef HAVE_OPENCL
+#include "gpu/convolution_gpu.h"
+#include "gpu/gpu_ctx.h"
+#endif
 
 static void usage(const char *prog)
 {
     fprintf(stderr,
             "Single image:\n"
-            "  %s -i INPUT -o OUTPUT -k KERNEL [-p PAD] [-j THREADS] [-m MODE] [-T TH,TW] [-s N]\n"
+            "  %s -i INPUT -o OUTPUT -k KERNEL [-p PAD] [-j THREADS] [-m MODE] [-T TH,TW] [-s N] [-g]\n"
             "\n"
             "Batch (pipeline):\n"
             "  %s -B INPUT_DIR -O OUTPUT_DIR -k KERNEL [-p PAD]\n"
             "         [-j THREADS] [-m MODE] [-T TH,TW]\n"
-            "         [-W WORKERS] [-J WRITERS] [-Q QUEUE_CAP]\n"
+            "         [-W WORKERS] [-G GPU_WORKERS] [-J WRITERS] [-Q QUEUE_CAP]\n"
             "\n"
             "  -k KERNEL   box_blur, gaussian_blur, sharpen, edge, emboss\n"
             "  -p PAD      zero, replicate (default), reflect\n"
@@ -25,7 +29,9 @@ static void usage(const char *prog)
             "  -m MODE     row (default), col, pixel, tile\n"
             "  -T TH,TW    tile size (default: 32,32)\n"
             "  -s N        repeat filter N times, single mode only (default: 1)\n"
-            "  -W N        number of worker threads in pipeline (default: 4)\n"
+            "  -g          run on GPU (OpenCL), single mode only\n"
+            "  -W N        number of CPU worker threads in pipeline (default: 4)\n"
+            "  -G N        number of GPU (OpenCL) worker threads in pipeline (default: 0)\n"
             "  -J N        number of writer threads in pipeline (default: 1)\n"
             "  -Q N        queue capacity in pipeline (default: 8)\n",
             prog, prog);
@@ -93,7 +99,7 @@ static char *make_out_path(const char *out_dir, const char *in_path)
 /* ------------------------------------------------------------------ batch */
 static int run_batch(const char *in_dir, const char *out_dir, const Kernel *kernel,
                      PadMode pad, int threads, ParMode par, int tile_h, int tile_w,
-                     int n_workers, int n_writers, int queue_cap)
+                     int n_workers, int n_gpu_workers, int n_writers, int queue_cap)
 {
     char **in_paths;
     int    n = collect_images(in_dir, &in_paths);
@@ -103,8 +109,9 @@ static int run_batch(const char *in_dir, const char *out_dir, const Kernel *kern
     for (int i = 0; i < n; i++)
         out_paths[i] = make_out_path(out_dir, in_paths[i]);
 
-    printf("batch: %d images, %d workers, %d writers, queue=%d, threads_per_worker=%d\n",
-           n, n_workers, n_writers, queue_cap, threads);
+    printf("batch: %d images, %d cpu_workers, %d gpu_workers, %d writers, "
+           "queue=%d, threads_per_worker=%d\n",
+           n, n_workers, n_gpu_workers, n_writers, queue_cap, threads);
 
     PipelineConfig cfg = {
         .in_paths           = in_paths,
@@ -113,6 +120,7 @@ static int run_batch(const char *in_dir, const char *out_dir, const Kernel *kern
         .kernel             = kernel,
         .pad                = pad,
         .n_workers          = n_workers,
+        .n_gpu_workers      = n_gpu_workers,
         .n_writers          = n_writers,
         .threads_per_worker = threads,
         .par_mode           = par,
@@ -142,9 +150,11 @@ int main(int argc, char *argv[])
     int         tile_h   = 32;
     int         tile_w   = 32;
     int         repeat   = 1;
-    int         n_workers  = 4;
-    int         n_writers  = 1;
-    int         queue_cap  = 8;
+    int         n_workers     = 4;
+    int         n_gpu_workers = 0;
+    int         n_writers     = 1;
+    int         queue_cap     = 8;
+    int         use_gpu       = 0;
 
     for (int i = 1; i < argc; i++) {
         if      (strcmp(argv[i], "-i") == 0 && i + 1 < argc) input    = argv[++i];
@@ -156,16 +166,22 @@ int main(int argc, char *argv[])
         else if (strcmp(argv[i], "-m") == 0 && i + 1 < argc) mname    = argv[++i];
         else if (strcmp(argv[i], "-j") == 0 && i + 1 < argc) threads  = atoi(argv[++i]);
         else if (strcmp(argv[i], "-s") == 0 && i + 1 < argc) repeat   = atoi(argv[++i]);
-        else if (strcmp(argv[i], "-W") == 0 && i + 1 < argc) n_workers  = atoi(argv[++i]);
-        else if (strcmp(argv[i], "-J") == 0 && i + 1 < argc) n_writers  = atoi(argv[++i]);
-        else if (strcmp(argv[i], "-Q") == 0 && i + 1 < argc) queue_cap  = atoi(argv[++i]);
+        else if (strcmp(argv[i], "-g") == 0)                 use_gpu  = 1;
+        else if (strcmp(argv[i], "-W") == 0 && i + 1 < argc) n_workers     = atoi(argv[++i]);
+        else if (strcmp(argv[i], "-G") == 0 && i + 1 < argc) n_gpu_workers = atoi(argv[++i]);
+        else if (strcmp(argv[i], "-J") == 0 && i + 1 < argc) n_writers     = atoi(argv[++i]);
+        else if (strcmp(argv[i], "-Q") == 0 && i + 1 < argc) queue_cap     = atoi(argv[++i]);
         else if (strcmp(argv[i], "-T") == 0 && i + 1 < argc)
             sscanf(argv[++i], "%d,%d", &tile_h, &tile_w);
         else { usage(argv[0]); return 1; }
     }
 
     if (!kname) { usage(argv[0]); return 1; }
-    if (n_workers < 1) { fprintf(stderr, "-W: workers must be >= 1\n"); return 1; }
+    if (n_workers     < 0) { fprintf(stderr, "-W: must be >= 0\n"); return 1; }
+    if (n_gpu_workers < 0) { fprintf(stderr, "-G: must be >= 0\n"); return 1; }
+    if (n_workers + n_gpu_workers < 1) {
+        fprintf(stderr, "-W + -G: need at least one worker\n"); return 1;
+    }
     if (n_writers < 1) { fprintf(stderr, "-J: writers must be >= 1\n"); return 1; }
     if (queue_cap < 1) { fprintf(stderr, "-Q: queue capacity must be >= 1\n"); return 1; }
 
@@ -177,14 +193,23 @@ int main(int argc, char *argv[])
 
     if (in_dir && out_dir)
         return run_batch(in_dir, out_dir, &kernel, pad, threads, par,
-                         tile_h, tile_w, n_workers, n_writers, queue_cap);
+                         tile_h, tile_w, n_workers, n_gpu_workers, n_writers, queue_cap);
 
     if (!input || !output) { usage(argv[0]); return 1; }
     if (repeat < 1) repeat = 1;
 
     int color = image_channels(input) >= 3;
 
-    if (threads == 1)
+#ifndef HAVE_OPENCL
+    if (use_gpu) {
+        fprintf(stderr, "-g: built without OpenCL support\n");
+        return 1;
+    }
+#endif
+
+    if (use_gpu)
+        printf("mode:    GPU (OpenCL), repeat=%d, channels=%s\n", repeat, color ? "RGB" : "gray");
+    else if (threads == 1)
         printf("mode:    sequential, repeat=%d, channels=%s\n", repeat, color ? "RGB" : "gray");
     else if (par == PAR_TILE)
         printf("mode:    parallel (%d threads, tile %dx%d), repeat=%d, channels=%s\n",
@@ -193,15 +218,30 @@ int main(int argc, char *argv[])
         printf("mode:    parallel (%d threads, %s), repeat=%d, channels=%s\n",
                threads, mname, repeat, color ? "RGB" : "gray");
 
+#ifdef HAVE_OPENCL
+    GpuExec *exec = NULL;
+    if (use_gpu) {
+        exec = gpu_exec_create();
+        if (!exec) { fprintf(stderr, "gpu_exec_create failed\n"); return 1; }
+    }
+#endif
+
     if (color) {
         ColorImage src = image_load_color(input);
         if (!src.data) return 1;
         printf("loaded:  %s (%dx%d)\n", input, src.width, src.height);
 
         for (int i = 0; i < repeat; i++) {
-            ColorImage next = (threads == 1)
-                ? convolve_color(&src, &kernel, pad)
-                : convolve_color_par(&src, &kernel, pad, threads, par, tile_h, tile_w);
+            ColorImage next;
+#ifdef HAVE_OPENCL
+            if (use_gpu)
+                next = convolve_color_gpu_exec(&src, &kernel, pad, exec);
+            else
+#endif
+            if (threads == 1)
+                next = convolve_color(&src, &kernel, pad);
+            else
+                next = convolve_color_par(&src, &kernel, pad, threads, par, tile_h, tile_w);
             image_color_free(&src);
             src = next;
         }
@@ -218,9 +258,16 @@ int main(int argc, char *argv[])
         image_free(&gray);
 
         for (int i = 0; i < repeat; i++) {
-            FloatImage next = (threads == 1)
-                ? convolve_float(&cur, &kernel, pad)
-                : convolve_float_par(&cur, &kernel, pad, threads, par, tile_h, tile_w);
+            FloatImage next;
+#ifdef HAVE_OPENCL
+            if (use_gpu)
+                next = convolve_float_gpu_exec(&cur, &kernel, pad, exec);
+            else
+#endif
+            if (threads == 1)
+                next = convolve_float(&cur, &kernel, pad);
+            else
+                next = convolve_float_par(&cur, &kernel, pad, threads, par, tile_h, tile_w);
             image_float_free(&cur);
             cur = next;
         }
@@ -231,6 +278,11 @@ int main(int argc, char *argv[])
         if (image_save_gray(output, &dst) != 0) { image_free(&dst); return 1; }
         image_free(&dst);
     }
+
+#ifdef HAVE_OPENCL
+    if (exec)    gpu_exec_destroy(exec);
+    if (use_gpu) gpu_shutdown();
+#endif
 
     printf("saved:   %s\n", output);
     return 0;

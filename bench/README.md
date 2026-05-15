@@ -148,3 +148,79 @@ small_k3,pipeline_w2,720.768,1.3103
 ...
 ```
 
+---
+
+# GPU benchmark
+
+Compares CPU (8-thread OpenMP), GPU naive, and GPU tiled (with `__local` memory)
+on a single image, single channel (grayscale).
+
+## Build
+
+```sh
+make gpu-bench
+```
+
+## Run
+
+```sh
+bash bench/run_gpu.sh
+```
+
+Iterates over four `(image, kernel)` combinations:
+
+- `tmnt.jpg` (828×802)  ×  3×3
+- `tmnt.jpg`            ×  11×11
+- `ironman.jpg` (3840×1600) ×  3×3
+- `ironman.jpg`         ×  11×11
+
+For each: 3 warmup + 100 measured runs (mean). GPU calls have a 2 ms `usleep`
+between them to keep the iGPU compositor responsive — without it back-to-back
+launches can trigger a GPU hang on shared-memory iGPUs.
+
+Underlying binary flags (`gpu_bench -h`):
+
+- `-i FILE  -K N`       — input image, gaussian kernel size N×N
+- `-j N`                — CPU threads (default: 8)
+- `-w N  -r N`          — warmup / measured runs (default: 3 / 100)
+- `-S US`               — pause between GPU calls (default: 2000 µs)
+- `-L LABEL`            — CSV label
+
+## Plot
+
+```sh
+python3 bench/plot_gpu.py
+```
+
+Reads `bench/results/gpu_bench.csv`, saves `bench/results/gpu_bench.png` —
+a 2×2 grid showing mean\_ms with speedup-vs-CPU annotations.
+
+## Results
+
+![gpu](results/gpu_bench.png)
+
+| Case             | CPU 8 thr | GPU naive       | GPU tiled        |
+|------------------|----------:|----------------:|-----------------:|
+| 828×802  × 3×3   | 2.79 ms   | 0.92 ms (3.0×)  | **0.80 ms (3.5×)**  |
+| 828×802  × 11×11 | 20.12 ms  | 3.54 ms (5.7×)  | **1.33 ms (15.1×)** |
+| 3840×1600 × 3×3  | 18.23 ms  | 8.99 ms (2.0×)  | **6.78 ms (2.7×)**  |
+| 3840×1600 × 11×11 | 207.40 ms | 35.23 ms (5.9×) | **12.67 ms (16.4×)**|
+
+GPU is faster than CPU in every case. Tiled (cooperative tile load into
+`__local` memory) shines on large kernels: `2.7×` over naive for 11×11
+(corresponds to the ~`ksize²/(TILE+2·khalf)²` reduction in global memory reads).
+For 3×3 the win over naive is small because the tile-load overhead nearly
+matches the savings.
+
+Hardware: AMD Vega 8 iGPU (`gfx90c`), 8 CUs, 64 KiB local memory.
+
+## CSV format
+
+```
+label,config,mean_ms,speedup
+small_k3,cpu_par,2.793,1.0000
+small_k3,gpu_naive,0.918,3.0420
+small_k3,gpu_tiled,0.802,3.4810
+...
+```
+

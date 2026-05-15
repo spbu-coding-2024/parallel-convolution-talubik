@@ -5,6 +5,10 @@
 #include "pipeline.h"
 #include "queue.h"
 #include "image/image.h"
+#ifdef HAVE_OPENCL
+#include "gpu/convolution_gpu.h"
+#include "gpu/gpu_ctx.h"
+#endif
 
 typedef struct {
     int         is_color;
@@ -48,7 +52,8 @@ static void *reader_fn(void *arg)
         queue_push(&ctx->read_q, it);
     }
 
-    for (int i = 0; i < cfg->n_workers; i++)
+    int total_workers = cfg->n_workers + cfg->n_gpu_workers;
+    for (int i = 0; i < total_workers; i++)
         queue_push(&ctx->read_q, NULL);
 
     return NULL;
@@ -95,6 +100,42 @@ static void *worker_fn(void *arg)
     return NULL;
 }
 
+#ifdef HAVE_OPENCL
+typedef struct { Ctx *ctx; GpuExec *exec; } GpuWorkerArg;
+
+static void process_channel_gpu(FloatImage *ch, const PipelineConfig *cfg, GpuExec *exec)
+{
+    FloatImage dst = convolve_float_gpu_exec(ch, cfg->kernel, cfg->pad, exec);
+    image_float_free(ch);
+    *ch = dst;
+}
+
+static void *gpu_worker_fn(void *arg)
+{
+    GpuWorkerArg         *ga   = arg;
+    Ctx                  *ctx  = ga->ctx;
+    GpuExec              *exec = ga->exec;
+    const PipelineConfig *cfg  = ctx->cfg;
+
+    while (1) {
+        Item *it = queue_pop(&ctx->read_q);
+        if (!it) break;
+
+        process_channel_gpu(&it->r, cfg, exec);
+        if (it->is_color) {
+            process_channel_gpu(&it->g, cfg, exec);
+            process_channel_gpu(&it->b, cfg, exec);
+        }
+
+        queue_push(&ctx->write_q, it);
+    }
+
+    gpu_exec_destroy(exec);
+    free(ga);
+    return NULL;
+}
+#endif
+
 static void *writer_fn(void *arg)
 {
     Ctx *ctx = arg;
@@ -126,10 +167,19 @@ static void *writer_fn(void *arg)
 
 void pipeline_run(const PipelineConfig *cfg)
 {
-    if (cfg->n_workers < 1) {
-        fprintf(stderr, "pipeline_run: n_workers must be >= 1 (got %d)\n", cfg->n_workers);
+    int total_workers = cfg->n_workers + cfg->n_gpu_workers;
+    if (total_workers < 1) {
+        fprintf(stderr, "pipeline_run: need at least one worker "
+                        "(n_workers=%d, n_gpu_workers=%d)\n",
+                cfg->n_workers, cfg->n_gpu_workers);
         return;
     }
+#ifndef HAVE_OPENCL
+    if (cfg->n_gpu_workers > 0) {
+        fprintf(stderr, "pipeline_run: built without OpenCL, n_gpu_workers=%d ignored\n",
+                cfg->n_gpu_workers);
+    }
+#endif
 
     Ctx ctx;
     ctx.cfg = cfg;
@@ -149,10 +199,31 @@ void pipeline_run(const PipelineConfig *cfg)
         pthread_create(&workers[i], NULL, worker_fn, wa);
     }
 
+#ifdef HAVE_OPENCL
+    pthread_t *gpu_workers = NULL;
+    if (cfg->n_gpu_workers > 0) {
+        gpu_workers = malloc(cfg->n_gpu_workers * sizeof(pthread_t));
+        for (int i = 0; i < cfg->n_gpu_workers; i++) {
+            GpuWorkerArg *ga = malloc(sizeof *ga);
+            ga->ctx          = &ctx;
+            ga->exec         = gpu_exec_create();
+            pthread_create(&gpu_workers[i], NULL, gpu_worker_fn, ga);
+        }
+    }
+#endif
+
     reader_fn(&ctx);
 
     for (int i = 0; i < cfg->n_workers; i++)
         pthread_join(workers[i], NULL);
+
+#ifdef HAVE_OPENCL
+    if (gpu_workers) {
+        for (int i = 0; i < cfg->n_gpu_workers; i++)
+            pthread_join(gpu_workers[i], NULL);
+        free(gpu_workers);
+    }
+#endif
 
     /* all items are in write_q — send one sentinel per writer */
     for (int i = 0; i < n_writers; i++)

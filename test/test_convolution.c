@@ -4,6 +4,11 @@
 
 #include "../src/convolution/convolution.h"
 #include "../src/image/image.h"
+#ifdef HAVE_OPENCL
+#include "../src/gpu/convolution_gpu.h"
+#include "../src/gpu/gpu_ctx.h"
+#include <math.h>
+#endif
 
 static int passed = 0;
 static int failed = 0;
@@ -283,6 +288,74 @@ static void test_par_modes(void)
     image_float_free(&par_tile);
 }
 
+#ifdef HAVE_OPENCL
+static int float_images_close(const FloatImage *a, const FloatImage *b, float eps)
+{
+    if (a->width != b->width || a->height != b->height) return 0;
+    int n = a->width * a->height;
+    for (int i = 0; i < n; i++)
+        if (fabsf(a->data[i] - b->data[i]) > eps) return 0;
+    return 1;
+}
+
+static void test_gpu_matches_cpu(void)
+{
+    float  sharpen_data[] = {0, -1, 0, -1, 5, -1, 0, -1, 0};
+    Kernel sharpen        = {sharpen_data, 3};
+
+    PadMode pads[] = {PAD_ZERO, PAD_REPLICATE, PAD_REFLECT};
+    const char *pad_names[] = {"zero", "replicate", "reflect"};
+    int ok_all = 1;
+
+    GrayImage  base = make_random_image(128, 128);
+    FloatImage src  = image_to_float(&base);
+
+    for (int p = 0; p < 3; p++) {
+        FloatImage cpu = convolve_float(&src, &sharpen, pads[p]);
+        FloatImage gpu = convolve_float_gpu(&src, &sharpen, pads[p]);
+
+        int ok = (gpu.data != NULL) && float_images_close(&cpu, &gpu, 1e-3f);
+        if (!ok) {
+            printf("[FAIL] gpu == cpu (pad=%s)\n", pad_names[p]);
+            ok_all = 0;
+        }
+
+        image_float_free(&cpu);
+        image_float_free(&gpu);
+    }
+
+    ASSERT(ok_all, "GPU == CPU (all pad modes, 3x3 sharpen)");
+
+    free_img(&base);
+    image_float_free(&src);
+}
+
+static void test_gpu_large_kernel(void)
+{
+    int  ksize = 11;
+    float *kdata = malloc(ksize * ksize * sizeof(float));
+    float sum = 0;
+    for (int i = 0; i < ksize * ksize; i++) { kdata[i] = (i * 7 + 3) % 17 / 17.0f; sum += kdata[i]; }
+    for (int i = 0; i < ksize * ksize; i++) kdata[i] /= sum;
+    Kernel k = {kdata, ksize};
+
+    GrayImage  base = make_random_image(256, 256);
+    FloatImage src  = image_to_float(&base);
+
+    FloatImage cpu = convolve_float(&src, &k, PAD_REPLICATE);
+    FloatImage gpu = convolve_float_gpu(&src, &k, PAD_REPLICATE);
+
+    int ok = (gpu.data != NULL) && float_images_close(&cpu, &gpu, 1e-3f);
+    ASSERT(ok, "GPU == CPU (11x11 kernel, replicate, 256x256)");
+
+    free(kdata);
+    free_img(&base);
+    image_float_free(&src);
+    image_float_free(&cpu);
+    image_float_free(&gpu);
+}
+#endif
+
 /* --- main --- */
 
 int main(void)
@@ -300,6 +373,12 @@ int main(void)
         test_par_equals_seq();
         test_par_modes();
     }
+
+#ifdef HAVE_OPENCL
+    test_gpu_matches_cpu();
+    test_gpu_large_kernel();
+    gpu_shutdown();
+#endif
 
     printf("\n%d passed, %d failed\n", passed, failed);
     return failed > 0 ? 1 : 0;

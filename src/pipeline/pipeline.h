@@ -10,6 +10,7 @@ typedef struct {
     const Kernel    *kernel;
     PadMode          pad;
     int              n_workers;
+    int              n_gpu_workers;      /* OpenCL workers (default 0) */
     int              n_writers;          /* 0 or 1 → single writer (default) */
     int              threads_per_worker;
     ParMode          par_mode;
