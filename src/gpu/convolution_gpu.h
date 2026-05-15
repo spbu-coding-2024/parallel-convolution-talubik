@@ -19,9 +19,9 @@ typedef enum {
 } GpuKernelMode;
 
 FloatImage convolve_float_gpu_exec(const FloatImage *src, const Kernel *kernel, PadMode pad,
-                                    GpuExec *exec);
+                                   GpuExec *exec);
 ColorImage convolve_color_gpu_exec(const ColorImage *src, const Kernel *kernel, PadMode pad,
-                                    GpuExec *exec);
+                                   GpuExec *exec);
 
 FloatImage convolve_float_gpu_exec_mode(const FloatImage *src, const Kernel *kernel, PadMode pad,
                                         GpuExec *exec, GpuKernelMode mode);

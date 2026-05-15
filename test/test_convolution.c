@@ -303,9 +303,9 @@ static void test_gpu_matches_cpu(void)
     float  sharpen_data[] = {0, -1, 0, -1, 5, -1, 0, -1, 0};
     Kernel sharpen        = {sharpen_data, 3};
 
-    PadMode pads[] = {PAD_ZERO, PAD_REPLICATE, PAD_REFLECT};
+    PadMode     pads[]      = {PAD_ZERO, PAD_REPLICATE, PAD_REFLECT};
     const char *pad_names[] = {"zero", "replicate", "reflect"};
-    int ok_all = 1;
+    int         ok_all      = 1;
 
     GrayImage  base = make_random_image(128, 128);
     FloatImage src  = image_to_float(&base);
@@ -332,11 +332,15 @@ static void test_gpu_matches_cpu(void)
 
 static void test_gpu_large_kernel(void)
 {
-    int  ksize = 11;
+    int    ksize = 11;
     float *kdata = malloc(ksize * ksize * sizeof(float));
-    float sum = 0;
-    for (int i = 0; i < ksize * ksize; i++) { kdata[i] = (i * 7 + 3) % 17 / 17.0f; sum += kdata[i]; }
-    for (int i = 0; i < ksize * ksize; i++) kdata[i] /= sum;
+    float  sum   = 0;
+    for (int i = 0; i < ksize * ksize; i++) {
+        kdata[i] = (i * 7 + 3) % 17 / 17.0f;
+        sum += kdata[i];
+    }
+    for (int i = 0; i < ksize * ksize; i++)
+        kdata[i] /= sum;
     Kernel k = {kdata, ksize};
 
     GrayImage  base = make_random_image(256, 256);

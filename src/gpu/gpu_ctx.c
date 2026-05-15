@@ -5,12 +5,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-static pthread_mutex_t   g_lock        = PTHREAD_MUTEX_INITIALIZER;
-static int               g_initialized = 0;
-static cl_context        g_ctx         = NULL;
-static cl_device_id      g_device      = NULL;
-static cl_program        g_program     = NULL;
-static cl_command_queue  g_queue       = NULL;
+static pthread_mutex_t  g_lock        = PTHREAD_MUTEX_INITIALIZER;
+static int              g_initialized = 0;
+static cl_context       g_ctx         = NULL;
+static cl_device_id     g_device      = NULL;
+static cl_program       g_program     = NULL;
+static cl_command_queue g_queue       = NULL;
 
 static const char *KERNEL_PATH = "src/gpu/convolution_gpu.cl";
 
@@ -22,7 +22,11 @@ static char *load_file(const char *path, size_t *out_size)
     long size = ftell(f);
     fseek(f, 0, SEEK_SET);
     char *buf = malloc(size + 1);
-    if (fread(buf, 1, size, f) != (size_t)size) { free(buf); fclose(f); return NULL; }
+    if (fread(buf, 1, size, f) != (size_t)size) {
+        free(buf);
+        fclose(f);
+        return NULL;
+    }
     buf[size] = 0;
     fclose(f);
     if (out_size) *out_size = (size_t)size;
@@ -41,11 +45,9 @@ static cl_device_id pick_device(void)
     cl_device_id dev = NULL;
     /* prefer GPU; fall back to any other device (e.g. POCL CPU) */
     for (cl_uint i = 0; i < nplatforms; i++)
-        if (clGetDeviceIDs(plats[i], CL_DEVICE_TYPE_GPU, 1, &dev, NULL) == CL_SUCCESS)
-            goto done;
+        if (clGetDeviceIDs(plats[i], CL_DEVICE_TYPE_GPU, 1, &dev, NULL) == CL_SUCCESS) goto done;
     for (cl_uint i = 0; i < nplatforms; i++)
-        if (clGetDeviceIDs(plats[i], CL_DEVICE_TYPE_ALL, 1, &dev, NULL) == CL_SUCCESS)
-            goto done;
+        if (clGetDeviceIDs(plats[i], CL_DEVICE_TYPE_ALL, 1, &dev, NULL) == CL_SUCCESS) goto done;
 done:
     free(plats);
     return dev;
@@ -54,7 +56,10 @@ done:
 int gpu_init(void)
 {
     pthread_mutex_lock(&g_lock);
-    if (g_initialized) { pthread_mutex_unlock(&g_lock); return 0; }
+    if (g_initialized) {
+        pthread_mutex_unlock(&g_lock);
+        return 0;
+    }
 
     cl_int err;
 
@@ -111,9 +116,18 @@ int gpu_init(void)
     return 0;
 
 fail:
-    if (g_program) { clReleaseProgram(g_program);      g_program = NULL; }
-    if (g_queue)   { clReleaseCommandQueue(g_queue);   g_queue   = NULL; }
-    if (g_ctx)     { clReleaseContext(g_ctx);          g_ctx     = NULL; }
+    if (g_program) {
+        clReleaseProgram(g_program);
+        g_program = NULL;
+    }
+    if (g_queue) {
+        clReleaseCommandQueue(g_queue);
+        g_queue = NULL;
+    }
+    if (g_ctx) {
+        clReleaseContext(g_ctx);
+        g_ctx = NULL;
+    }
     g_device = NULL;
     pthread_mutex_unlock(&g_lock);
     return -1;
@@ -123,23 +137,41 @@ void gpu_shutdown(void)
 {
     pthread_mutex_lock(&g_lock);
     if (g_program) clReleaseProgram(g_program);
-    if (g_queue)   clReleaseCommandQueue(g_queue);
-    if (g_ctx)     clReleaseContext(g_ctx);
-    g_program = NULL; g_queue = NULL; g_ctx = NULL; g_device = NULL;
+    if (g_queue) clReleaseCommandQueue(g_queue);
+    if (g_ctx) clReleaseContext(g_ctx);
+    g_program     = NULL;
+    g_queue       = NULL;
+    g_ctx         = NULL;
+    g_device      = NULL;
     g_initialized = 0;
     pthread_mutex_unlock(&g_lock);
 }
 
-int               gpu_is_available(void)  { return g_initialized; }
-cl_context        gpu_context(void)       { return g_ctx; }
-cl_device_id      gpu_device(void)        { return g_device; }
-cl_program        gpu_program(void)       { return g_program; }
-cl_command_queue  gpu_default_queue(void) { return g_queue; }
+int gpu_is_available(void)
+{
+    return g_initialized;
+}
+cl_context gpu_context(void)
+{
+    return g_ctx;
+}
+cl_device_id gpu_device(void)
+{
+    return g_device;
+}
+cl_program gpu_program(void)
+{
+    return g_program;
+}
+cl_command_queue gpu_default_queue(void)
+{
+    return g_queue;
+}
 
 cl_command_queue gpu_make_queue(void)
 {
     if (!g_initialized && gpu_init() != 0) return NULL;
-    cl_int err;
+    cl_int           err;
     cl_command_queue q = clCreateCommandQueue(g_ctx, g_device, 0, &err);
     if (err != CL_SUCCESS) {
         fprintf(stderr, "gpu_make_queue: %s\n", gpu_error_string(err));
@@ -151,34 +183,63 @@ cl_command_queue gpu_make_queue(void)
 const char *gpu_error_string(cl_int err)
 {
     switch (err) {
-    case CL_SUCCESS:                          return "CL_SUCCESS";
-    case CL_DEVICE_NOT_FOUND:                 return "CL_DEVICE_NOT_FOUND";
-    case CL_DEVICE_NOT_AVAILABLE:             return "CL_DEVICE_NOT_AVAILABLE";
-    case CL_COMPILER_NOT_AVAILABLE:           return "CL_COMPILER_NOT_AVAILABLE";
-    case CL_MEM_OBJECT_ALLOCATION_FAILURE:    return "CL_MEM_OBJECT_ALLOCATION_FAILURE";
-    case CL_OUT_OF_RESOURCES:                 return "CL_OUT_OF_RESOURCES";
-    case CL_OUT_OF_HOST_MEMORY:               return "CL_OUT_OF_HOST_MEMORY";
-    case CL_BUILD_PROGRAM_FAILURE:            return "CL_BUILD_PROGRAM_FAILURE";
-    case CL_INVALID_VALUE:                    return "CL_INVALID_VALUE";
-    case CL_INVALID_DEVICE:                   return "CL_INVALID_DEVICE";
-    case CL_INVALID_CONTEXT:                  return "CL_INVALID_CONTEXT";
-    case CL_INVALID_QUEUE_PROPERTIES:         return "CL_INVALID_QUEUE_PROPERTIES";
-    case CL_INVALID_COMMAND_QUEUE:            return "CL_INVALID_COMMAND_QUEUE";
-    case CL_INVALID_MEM_OBJECT:               return "CL_INVALID_MEM_OBJECT";
-    case CL_INVALID_BUFFER_SIZE:              return "CL_INVALID_BUFFER_SIZE";
-    case CL_INVALID_KERNEL_NAME:              return "CL_INVALID_KERNEL_NAME";
-    case CL_INVALID_KERNEL_DEFINITION:        return "CL_INVALID_KERNEL_DEFINITION";
-    case CL_INVALID_KERNEL:                   return "CL_INVALID_KERNEL";
-    case CL_INVALID_ARG_INDEX:                return "CL_INVALID_ARG_INDEX";
-    case CL_INVALID_ARG_VALUE:                return "CL_INVALID_ARG_VALUE";
-    case CL_INVALID_ARG_SIZE:                 return "CL_INVALID_ARG_SIZE";
-    case CL_INVALID_KERNEL_ARGS:              return "CL_INVALID_KERNEL_ARGS";
-    case CL_INVALID_WORK_DIMENSION:           return "CL_INVALID_WORK_DIMENSION";
-    case CL_INVALID_WORK_GROUP_SIZE:          return "CL_INVALID_WORK_GROUP_SIZE";
-    case CL_INVALID_WORK_ITEM_SIZE:           return "CL_INVALID_WORK_ITEM_SIZE";
-    case CL_INVALID_GLOBAL_OFFSET:            return "CL_INVALID_GLOBAL_OFFSET";
-    case CL_INVALID_EVENT_WAIT_LIST:          return "CL_INVALID_EVENT_WAIT_LIST";
-    case CL_INVALID_OPERATION:                return "CL_INVALID_OPERATION";
-    default:                                  return "CL_UNKNOWN_ERROR";
+    case CL_SUCCESS:
+        return "CL_SUCCESS";
+    case CL_DEVICE_NOT_FOUND:
+        return "CL_DEVICE_NOT_FOUND";
+    case CL_DEVICE_NOT_AVAILABLE:
+        return "CL_DEVICE_NOT_AVAILABLE";
+    case CL_COMPILER_NOT_AVAILABLE:
+        return "CL_COMPILER_NOT_AVAILABLE";
+    case CL_MEM_OBJECT_ALLOCATION_FAILURE:
+        return "CL_MEM_OBJECT_ALLOCATION_FAILURE";
+    case CL_OUT_OF_RESOURCES:
+        return "CL_OUT_OF_RESOURCES";
+    case CL_OUT_OF_HOST_MEMORY:
+        return "CL_OUT_OF_HOST_MEMORY";
+    case CL_BUILD_PROGRAM_FAILURE:
+        return "CL_BUILD_PROGRAM_FAILURE";
+    case CL_INVALID_VALUE:
+        return "CL_INVALID_VALUE";
+    case CL_INVALID_DEVICE:
+        return "CL_INVALID_DEVICE";
+    case CL_INVALID_CONTEXT:
+        return "CL_INVALID_CONTEXT";
+    case CL_INVALID_QUEUE_PROPERTIES:
+        return "CL_INVALID_QUEUE_PROPERTIES";
+    case CL_INVALID_COMMAND_QUEUE:
+        return "CL_INVALID_COMMAND_QUEUE";
+    case CL_INVALID_MEM_OBJECT:
+        return "CL_INVALID_MEM_OBJECT";
+    case CL_INVALID_BUFFER_SIZE:
+        return "CL_INVALID_BUFFER_SIZE";
+    case CL_INVALID_KERNEL_NAME:
+        return "CL_INVALID_KERNEL_NAME";
+    case CL_INVALID_KERNEL_DEFINITION:
+        return "CL_INVALID_KERNEL_DEFINITION";
+    case CL_INVALID_KERNEL:
+        return "CL_INVALID_KERNEL";
+    case CL_INVALID_ARG_INDEX:
+        return "CL_INVALID_ARG_INDEX";
+    case CL_INVALID_ARG_VALUE:
+        return "CL_INVALID_ARG_VALUE";
+    case CL_INVALID_ARG_SIZE:
+        return "CL_INVALID_ARG_SIZE";
+    case CL_INVALID_KERNEL_ARGS:
+        return "CL_INVALID_KERNEL_ARGS";
+    case CL_INVALID_WORK_DIMENSION:
+        return "CL_INVALID_WORK_DIMENSION";
+    case CL_INVALID_WORK_GROUP_SIZE:
+        return "CL_INVALID_WORK_GROUP_SIZE";
+    case CL_INVALID_WORK_ITEM_SIZE:
+        return "CL_INVALID_WORK_ITEM_SIZE";
+    case CL_INVALID_GLOBAL_OFFSET:
+        return "CL_INVALID_GLOBAL_OFFSET";
+    case CL_INVALID_EVENT_WAIT_LIST:
+        return "CL_INVALID_EVENT_WAIT_LIST";
+    case CL_INVALID_OPERATION:
+        return "CL_INVALID_OPERATION";
+    default:
+        return "CL_UNKNOWN_ERROR";
     }
 }

@@ -13,7 +13,6 @@ cl_device_id     gpu_device(void);
 cl_program       gpu_program(void);
 cl_command_queue gpu_default_queue(void);
 
-
 cl_command_queue gpu_make_queue(void);
 
 const char *gpu_error_string(cl_int err);
