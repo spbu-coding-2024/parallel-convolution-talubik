@@ -54,14 +54,15 @@ static void *reader_fn(void *arg)
     return NULL;
 }
 
-typedef struct { Ctx *ctx; } WorkerArg;
+typedef struct {
+    Ctx *ctx;
+} WorkerArg;
 
 static FloatImage convolve_one(const FloatImage *src, const PipelineConfig *cfg)
 {
     if (cfg->threads_per_worker > 1)
-        return convolve_float_par(src, cfg->kernel, cfg->pad,
-                                  cfg->threads_per_worker, cfg->par_mode,
-                                  cfg->tile_h, cfg->tile_w);
+        return convolve_float_par(src, cfg->kernel, cfg->pad, cfg->threads_per_worker,
+                                  cfg->par_mode, cfg->tile_h, cfg->tile_w);
     return convolve_float(src, cfg->kernel, cfg->pad);
 }
 
@@ -133,7 +134,7 @@ void pipeline_run(const PipelineConfig *cfg)
 
     Ctx ctx;
     ctx.cfg = cfg;
-    queue_init(&ctx.read_q,  cfg->queue_capacity);
+    queue_init(&ctx.read_q, cfg->queue_capacity);
     queue_init(&ctx.write_q, cfg->queue_capacity);
 
     int n_writers = cfg->n_writers > 0 ? cfg->n_writers : 1;

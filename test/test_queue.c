@@ -8,15 +8,15 @@
 static int passed = 0;
 static int failed = 0;
 
-#define ASSERT(cond, msg)                                          \
-    do {                                                           \
-        if (cond) {                                                \
-            printf("[PASS] %s\n", msg);                           \
-            passed++;                                              \
-        } else {                                                   \
-            printf("[FAIL] %s  (line %d)\n", msg, __LINE__);      \
-            failed++;                                              \
-        }                                                          \
+#define ASSERT(cond, msg)                                                                          \
+    do {                                                                                           \
+        if (cond) {                                                                                \
+            printf("[PASS] %s\n", msg);                                                            \
+            passed++;                                                                              \
+        } else {                                                                                   \
+            printf("[FAIL] %s  (line %d)\n", msg, __LINE__);                                       \
+            failed++;                                                                              \
+        }                                                                                          \
     } while (0)
 
 static void test_fifo(void)
@@ -30,7 +30,10 @@ static void test_fifo(void)
     int ok = 1;
     for (int i = 0; i < 10; i++) {
         int v = (int)(intptr_t)queue_pop(&q);
-        if (v != i) { ok = 0; break; }
+        if (v != i) {
+            ok = 0;
+            break;
+        }
     }
     ASSERT(ok, "FIFO: items come out in push order");
     ASSERT(q.count == 0, "FIFO: queue empty after all pops");
@@ -47,18 +50,21 @@ static void test_null_sentinel(void)
     queue_push(&q, NULL);
     queue_push(&q, (void *)(intptr_t)2);
 
-    ASSERT((intptr_t)queue_pop(&q) == 1,    "sentinel: first item is 1");
-    ASSERT(queue_pop(&q) == NULL,            "sentinel: NULL pops correctly");
-    ASSERT((intptr_t)queue_pop(&q) == 2,    "sentinel: item after NULL is 2");
+    ASSERT((intptr_t)queue_pop(&q) == 1, "sentinel: first item is 1");
+    ASSERT(queue_pop(&q) == NULL, "sentinel: NULL pops correctly");
+    ASSERT((intptr_t)queue_pop(&q) == 2, "sentinel: item after NULL is 2");
 
     queue_destroy(&q);
 }
 
-typedef struct { Queue *q; int delay_ms; } DelayedPush;
+typedef struct {
+    Queue *q;
+    int    delay_ms;
+} DelayedPush;
 
 static void *delayed_push_fn(void *arg)
 {
-    DelayedPush *dp = arg;
+    DelayedPush    *dp = arg;
     struct timespec ts = {0, dp->delay_ms * 1000000L};
     nanosleep(&ts, NULL);
     queue_push(dp->q, (void *)(intptr_t)42);
@@ -67,7 +73,7 @@ static void *delayed_push_fn(void *arg)
 
 static void test_blocks_on_empty(void)
 {
-    Queue       q;
+    Queue q;
     queue_init(&q, 4);
 
     DelayedPush dp = {&q, 50};
@@ -81,10 +87,13 @@ static void test_blocks_on_empty(void)
     queue_destroy(&q);
 }
 
-#define OVERFLOW_CAP   4
+#define OVERFLOW_CAP 4
 #define OVERFLOW_TOTAL 20
 
-typedef struct { Queue *q; int n; } PushN;
+typedef struct {
+    Queue *q;
+    int    n;
+} PushN;
 
 static void *push_n_fn(void *arg)
 {
@@ -99,7 +108,7 @@ static void test_blocks_on_full(void)
     Queue q;
     queue_init(&q, OVERFLOW_CAP);
 
-    PushN   pn = {&q, OVERFLOW_TOTAL};
+    PushN     pn = {&q, OVERFLOW_TOTAL};
     pthread_t t;
     pthread_create(&t, NULL, push_n_fn, &pn);
 
@@ -114,10 +123,14 @@ static void test_blocks_on_full(void)
     queue_destroy(&q);
 }
 
-#define SPMC_N        1000
-#define SPMC_WORKERS  4
+#define SPMC_N 1000
+#define SPMC_WORKERS 4
 
-typedef struct { Queue *q; int *seen; pthread_mutex_t *lock; } ConsumerArg;
+typedef struct {
+    Queue           *q;
+    int             *seen;
+    pthread_mutex_t *lock;
+} ConsumerArg;
 
 static void *spmc_consumer(void *arg)
 {
@@ -157,7 +170,10 @@ static void test_spmc(void)
 
     int ok = 1;
     for (int i = 1; i <= SPMC_N; i++)
-        if (seen[i] != 1) { ok = 0; break; }
+        if (seen[i] != 1) {
+            ok = 0;
+            break;
+        }
 
     ASSERT(ok, "SPMC: every item received exactly once across 4 consumers");
     pthread_mutex_destroy(&lock);
@@ -165,9 +181,13 @@ static void test_spmc(void)
 }
 
 #define MPSC_PRODUCERS 4
-#define MPSC_PER_PROD  250
+#define MPSC_PER_PROD 250
 
-typedef struct { Queue *q; int start; int count; } ProducerArg;
+typedef struct {
+    Queue *q;
+    int    start;
+    int    count;
+} ProducerArg;
 
 static void *mpsc_producer(void *arg)
 {
@@ -202,19 +222,31 @@ static void test_mpsc(void)
 
     int ok = 1;
     for (int i = 0; i < total; i++)
-        if (seen[i] != 1) { ok = 0; break; }
+        if (seen[i] != 1) {
+            ok = 0;
+            break;
+        }
 
     ASSERT(ok, "MPSC: every item received exactly once from 4 producers");
     free(seen);
     queue_destroy(&q);
 }
 
-#define STRESS_P  4
-#define STRESS_C  4
-#define STRESS_N  2000
+#define STRESS_P 4
+#define STRESS_C 4
+#define STRESS_N 2000
 
-typedef struct { Queue *q; int base; int n; } StressProducer;
-typedef struct { Queue *q; int *seen; pthread_mutex_t *lock; int sentinels_left; } StressConsumer;
+typedef struct {
+    Queue *q;
+    int    base;
+    int    n;
+} StressProducer;
+typedef struct {
+    Queue           *q;
+    int             *seen;
+    pthread_mutex_t *lock;
+    int              sentinels_left;
+} StressConsumer;
 
 static void *stress_prod(void *arg)
 {
@@ -226,11 +258,14 @@ static void *stress_prod(void *arg)
 
 static void *stress_cons(void *arg)
 {
-    StressConsumer *c = arg;
-    int done = 0;
+    StressConsumer *c    = arg;
+    int             done = 0;
     while (done < STRESS_P) {
         void *item = queue_pop(c->q);
-        if (!item) { done++; continue; }
+        if (!item) {
+            done++;
+            continue;
+        }
         int v = (int)(intptr_t)item;
         pthread_mutex_lock(c->lock);
         c->seen[v]++;
@@ -271,7 +306,10 @@ static void test_stress_mpmc(void)
 
     int ok = 1;
     for (int i = 1; i <= total; i++)
-        if (seen[i] != 1) { ok = 0; break; }
+        if (seen[i] != 1) {
+            ok = 0;
+            break;
+        }
 
     ASSERT(ok, "stress MPMC: no lost or duplicate items (4P x 4C x 2000)");
     free(seen);
